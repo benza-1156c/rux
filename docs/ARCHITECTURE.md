@@ -228,6 +228,39 @@ panic = "abort"
 Then `wasm-opt -Oz --strip-debug` runs on the wasm-bindgen output when
 `wasm-opt` is installed.
 
+## Libraries and third-party crates
+
+Rust dependencies are statically linked. If a page uses `regex`, `serde`,
+`image` or any other crate, that code is compiled into the page's WASM module.
+There is no separate "library WASM" loaded at runtime.
+
+Consequences:
+
+- First visit to a page downloads its chunk, including every crate that page
+  uses.
+- Revisiting the same page does not download or instantiate it again: the
+  browser caches the ES module and wasm-bindgen's `init` returns the existing
+  instance (`if (wasm !== undefined) return wasm`).
+- A different page is a different module. If two pages use the same crate, the
+  crate is linked into both chunks. The build cache avoids recompiling it, but
+  the browser downloads each chunk separately.
+- Each page module has its own linear memory, allocator and Rust statics. A
+  library's global state is **not** shared between pages. Cross-page state must
+  go through the shell's shared store.
+- JS dependencies follow normal browser module caching and can be shared
+  across pages; only Rust/WASM code is duplicated.
+
+Practical rules:
+
+- Prefer wasm-compatible crates and features (target `wasm32-unknown-unknown`);
+  crates that assume native threads, filesystem or sockets will fail at build
+  time.
+- Put a heavy dependency only in the page(s) that need it. Do not put it in the
+  shell unless every page needs it.
+- Measure chunk sizes after adding a dependency: `dist/pkg/pages/<route>/`.
+- If a crate is huge and needed by every page, that is the case for
+  `wasm-split` or islands.
+
 ## Why chunks are independent
 
 WASM has no stable shared-library ABI in browsers. Each page chunk therefore
