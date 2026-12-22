@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "rust-lang.rust-analyzer",
+    "EdanKriss.leptos-rsx-html",
+    "luoxiaozero.leptos-explorer",
+    "masterustacean.leptos-fmt",
+    "bradlc.vscode-tailwindcss",
+    "tamasfe.even-better-toml"
+  ]
+}

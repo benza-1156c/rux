@@ -1,0 +1,26 @@
+{
+  "name": "rux-vscode",
+  "displayName": "Rux",
+  "description": "Editor support for the Rux framework: seo! field completion.",
+  "version": "0.1.0",
+  "publisher": "rux",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:rust"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "snippets": [
+      {
+        "language": "rust",
+        "path": "./snippets/rust.json"
+      }
+    ]
+  }
+}

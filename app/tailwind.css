@@ -1,0 +1,5 @@
+@import "tailwindcss" source(none);
+
+/* Only scan the app sources, never target/ or dist/. */
+@source "./src/**/*.rs";
+@source "./index.html";

@@ -1,0 +1,18 @@
+[package]
+name = "rux-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Codegen, chunk builder and dev server for Rux"
+
+[[bin]]
+name = "rux"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+walkdir = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"

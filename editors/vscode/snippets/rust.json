@@ -1,0 +1,25 @@
+{
+  "Rux page": {
+    "prefix": "page",
+    "body": [
+      "#[component]",
+      "pub fn Page() -> impl IntoView {",
+      "    view! {",
+      "        $1",
+      "    }",
+      "}"
+    ],
+    "description": "Leptos page component"
+  },
+  "Rux SEO builder": {
+    "prefix": "seo",
+    "body": [
+      "use_seo_meta(",
+      "    SeoMeta::new()",
+      "        .title(\"$1\")",
+      "        .description(\"$2\"),",
+      ");"
+    ],
+    "description": "SEO metadata with rust-analyzer method completion"
+  }
+}

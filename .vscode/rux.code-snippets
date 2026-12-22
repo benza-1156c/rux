@@ -1,0 +1,35 @@
+{
+  "Rux page component": {
+    "prefix": "page",
+    "body": [
+      "#[component]",
+      "pub fn Page() -> impl IntoView {",
+      "    view! {",
+      "        $1",
+      "    }",
+      "}"
+    ],
+    "description": "Leptos page component"
+  },
+  "Rux SEO meta (builder)": {
+    "prefix": "seo",
+    "body": [
+      "use_seo_meta(",
+      "    SeoMeta::new()",
+      "        .title(\"$1\")",
+      "        .description(\"$2\"),",
+      ");"
+    ],
+    "description": "SEO metadata with rust-analyzer method completion"
+  },
+  "Rux SEO macro template": {
+    "prefix": "seo!",
+    "body": [
+      "seo! {",
+      "    title: \"$1\",",
+      "    description: \"$2\",",
+      "}"
+    ],
+    "description": "Field template for the seo! macro (rust-analyzer cannot complete macro fields)"
+  }
+}

@@ -1,0 +1,35 @@
+[package]
+name = "rux-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Runtime shared by the Rux shell and every per-page WASM chunk"
+
+[features]
+default = []
+# Enables the host-side router/page loader. The shell turns this on; page
+# chunks do not, so they never compile the router.
+host = ["dep:leptos_router"]
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+leptos_router = { version = "0.8", optional = true }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Document",
+    "Element",
+    "Event",
+    "HtmlElement",
+    "HtmlHeadElement",
+    "Location",
+    "MouseEvent",
+    "Node",
+    "NodeList",
+    "Window",
+    "console",
+] }
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+console_error_panic_hook = "0.1"

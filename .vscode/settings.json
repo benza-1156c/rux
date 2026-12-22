@@ -1,0 +1,10 @@
+{
+  "rust-analyzer.cargo.features": ["ide"],
+  "tailwindCSS.includeLanguages": {
+    "rust": "html"
+  },
+  "tailwindCSS.experimental.classRegex": [
+    ["class\\s*=\\s*\"([^\"]*)\"", 1],
+    ["class:([A-Za-z0-9_-]+)", 1]
+  ]
+}
