@@ -89,6 +89,21 @@ fn handle(mut stream: TcpStream, dist: &Path) -> std::io::Result<()> {
     }
 
     let (path, query) = split_target(target);
+
+    if path == "/__rux_dev" {
+        let body = fs::read(dist.join(".rux-dev.json"))
+            .unwrap_or_else(|_| b"{\"building\":false,\"version\":0}".to_vec());
+        return respond(
+            &mut stream,
+            200,
+            "application/json",
+            &body,
+            head_only,
+            None,
+            "no-store",
+        );
+    }
+
     let is_asset = path.starts_with("/pkg/")
         || path == "/styles.css"
         || Path::new(&path).extension().is_some();
@@ -161,11 +176,14 @@ fn render(path: &str, query: &HashMap<String, String>, dist: &Path) -> (u16, Str
     let template = fs::read_to_string(dist.join("index.html"))
         .unwrap_or_else(|_| FALLBACK_TEMPLATE.to_string());
     let hydrate = dist.join("pkg/hydrate/hydrate.js").is_file();
+    let dev_version = std::env::var("RUX_DEV")
+        .ok()
+        .map(|_| read_dev_version(dist));
 
     let Some(matched) = match_route(path) else {
         return (
             404,
-            inject(&template, &render_not_found(path), "", "{}", hydrate),
+            inject(&template, &render_not_found(path), "", "{}", hydrate, dev_version),
         );
     };
 
@@ -213,7 +231,7 @@ fn render(path: &str, query: &HashMap<String, String>, dist: &Path) -> (u16, Str
     let state = serde_json::to_string(&serde_json::Value::Object(state.snapshot()))
         .unwrap_or_else(|_| "{}".to_string());
 
-    (200, inject(&template, &body, &head, &state, hydrate))
+    (200, inject(&template, &body, &head, &state, hydrate, dev_version))
 }
 
 fn render_not_found(path: &str) -> String {
@@ -236,7 +254,13 @@ fn render_not_found(path: &str) -> String {
     })
 }
 
-fn prepare_template(template: &str, head: &str, state: &str, hydrate: bool) -> String {
+fn prepare_template(
+    template: &str,
+    head: &str,
+    state: &str,
+    hydrate: bool,
+    dev_version: Option<u64>,
+) -> String {
     let mut html = template.to_string();
 
     if !head.is_empty() {
@@ -272,11 +296,23 @@ fn prepare_template(template: &str, head: &str, state: &str, hydrate: bool) -> S
         }
     }
 
+    if let Some(version) = dev_version {
+        let script = DEV_SCRIPT.replace("__VERSION__", &version.to_string());
+        html = html.replacen("</body>", &format!("{script}</body>"), 1);
+    }
+
     html
 }
 
-fn inject(template: &str, body: &str, head: &str, state: &str, hydrate: bool) -> String {
-    let prepared = prepare_template(template, head, state, hydrate);
+fn inject(
+    template: &str,
+    body: &str,
+    head: &str,
+    state: &str,
+    hydrate: bool,
+    dev_version: Option<u64>,
+) -> String {
+    let prepared = prepare_template(template, head, state, hydrate, dev_version);
     prepared.replacen(
         "<div id=\"app\"></div>",
         &format!("<div id=\"app\">{body}</div>"),
@@ -310,6 +346,9 @@ fn render_streaming(
     let template = fs::read_to_string(dist.join("index.html"))
         .unwrap_or_else(|_| FALLBACK_TEMPLATE.to_string());
     let hydrate = dist.join("pkg/hydrate/hydrate.js").is_file();
+    let dev_version = std::env::var("RUX_DEV")
+        .ok()
+        .map(|_| read_dev_version(dist));
 
     reset_seo();
     let store_root = StoreRoot::new();
@@ -354,7 +393,13 @@ fn render_streaming(
                         state.snapshot(),
                     ))
                     .unwrap_or_else(|_| "{}".to_string());
-                    let prepared = prepare_template(&template, &head, &state, hydrate);
+                    let prepared = prepare_template(
+                        &template,
+                        &head,
+                        &state,
+                        hydrate,
+                        dev_version,
+                    );
                     let (prefix, suffix) = split_app(&prepared);
 
                     begin_chunked(http)?;
@@ -371,7 +416,13 @@ fn render_streaming(
                         state.snapshot(),
                     ))
                     .unwrap_or_else(|_| "{}".to_string());
-                    let prepared = prepare_template(&template, &head, &state, hydrate);
+                    let prepared = prepare_template(
+                        &template,
+                        &head,
+                        &state,
+                        hydrate,
+                        dev_version,
+                    );
                     let (prefix, suffix) = split_app(&prepared);
 
                     begin_chunked(http)?;
@@ -536,6 +587,36 @@ fn percent_decode(value: &str) -> String {
         index += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+const DEV_SCRIPT: &str = r#"<script>
+(() => {
+  const initial = __VERSION__;
+  let banner = null;
+  setInterval(async () => {
+    try {
+      const status = await (await fetch("/__rux_dev", { cache: "no-store" })).json();
+      if (!banner && status.building) {
+        banner = document.createElement("div");
+        banner.textContent = "Building...";
+        banner.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;padding:10px 14px;border-radius:8px;background:#111;color:#fff;font:13px monospace";
+        document.body.appendChild(banner);
+      } else if (banner && !status.building) {
+        banner.remove();
+        banner = null;
+      }
+      if (!status.building && status.version !== initial) location.reload();
+    } catch (_) {}
+  }, 300);
+})();
+</script>"#;
+
+fn read_dev_version(dist: &Path) -> u64 {
+    fs::read_to_string(dist.join(".rux-dev.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| value.get("version").and_then(|version| version.as_u64()))
+        .unwrap_or(0)
 }
 
 const FALLBACK_TEMPLATE: &str = r#"<!doctype html>

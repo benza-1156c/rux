@@ -153,6 +153,7 @@ fn supervise_ssr(
         Ok(Command::new(&binary)
             .env("RUX_PORT", port.to_string())
             .env("RUX_DIST", &dist)
+            .env("RUX_DEV", "1")
             .current_dir(&root)
             .spawn()?)
     };

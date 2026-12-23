@@ -27,6 +27,8 @@ type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 
 /// Starts the rebuild loop in a background thread.
 pub fn spawn(mut plan: Plan, version: Arc<AtomicU64>, release: bool, build_ssr: bool) {
+    write_status(&plan.dist, false, version.load(Ordering::SeqCst));
+
     thread::spawn(move || {
         let mut snapshot = scan(&plan.root, &plan.app_dir);
 
@@ -52,6 +54,7 @@ pub fn spawn(mut plan: Plan, version: Arc<AtomicU64>, release: bool, build_ssr: 
             snapshot = latest;
 
             println!("rux: change detected - rebuilding");
+            write_status(&plan.dist, true, version.load(Ordering::SeqCst));
             let result = rebuild(&mut plan, &changed, release).and_then(|_| {
                 if build_ssr {
                     compile::build_ssr_server(&plan, release).map(|_| ())
@@ -62,10 +65,14 @@ pub fn spawn(mut plan: Plan, version: Arc<AtomicU64>, release: bool, build_ssr: 
 
             match result {
                 Ok(()) => {
-                    version.fetch_add(1, Ordering::SeqCst);
+                    let next = version.fetch_add(1, Ordering::SeqCst) + 1;
+                    write_status(&plan.dist, false, next);
                     println!("rux: rebuilt - live reload");
                 }
-                Err(error) => eprintln!("rux: rebuild failed: {error:#}"),
+                Err(error) => {
+                    write_status(&plan.dist, false, version.load(Ordering::SeqCst));
+                    eprintln!("rux: rebuild failed: {error:#}");
+                }
             }
         }
     });
@@ -189,4 +196,13 @@ fn add(path: &Path, snapshot: &mut Snapshot) {
         let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         snapshot.insert(path.to_path_buf(), (modified, metadata.len()));
     }
+}
+
+/// Shared with the SSR server so the browser can show "Building…" and reload
+/// when the new build is ready.
+fn write_status(dist: &Path, building: bool, version: u64) {
+    let _ = fs::write(
+        dist.join(".rux-dev.json"),
+        format!("{{\"building\":{building},\"version\":{version}}}"),
+    );
 }
