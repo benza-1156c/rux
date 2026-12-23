@@ -26,7 +26,7 @@ const DEBOUNCE: Duration = Duration::from_millis(250);
 type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 
 /// Starts the rebuild loop in a background thread.
-pub fn spawn(mut plan: Plan, version: Arc<AtomicU64>, release: bool) {
+pub fn spawn(mut plan: Plan, version: Arc<AtomicU64>, release: bool, build_ssr: bool) {
     thread::spawn(move || {
         let mut snapshot = scan(&plan.root, &plan.app_dir);
 
@@ -52,7 +52,15 @@ pub fn spawn(mut plan: Plan, version: Arc<AtomicU64>, release: bool) {
             snapshot = latest;
 
             println!("rux: change detected - rebuilding");
-            match rebuild(&mut plan, &changed, release) {
+            let result = rebuild(&mut plan, &changed, release).and_then(|_| {
+                if build_ssr {
+                    compile::build_ssr_server(&plan, release).map(|_| ())
+                } else {
+                    Ok(())
+                }
+            });
+
+            match result {
                 Ok(()) => {
                     version.fetch_add(1, Ordering::SeqCst);
                     println!("rux: rebuilt - live reload");
@@ -64,11 +72,12 @@ pub fn spawn(mut plan: Plan, version: Arc<AtomicU64>, release: bool) {
 }
 
 fn rebuild(plan: &mut Plan, changed: &[PathBuf], release: bool) -> Result<()> {
-    let next = codegen::generate(&plan.root, &plan.app_dir)?;
+    let next = codegen::generate(&plan.root, &plan.app_dir, plan.islands)?;
+    let mut next = next;
 
     // A page was added, removed or renamed: routes and shell code changed.
     if signature(&next) != signature(plan) {
-        compile::build_all(&next, release)?;
+        compile::build_all(&mut next, release, false)?;
         *plan = next;
         return Ok(());
     }
@@ -96,7 +105,7 @@ fn rebuild(plan: &mut Plan, changed: &[PathBuf], release: bool) -> Result<()> {
     }
 
     if full {
-        compile::build_all(&next, release)?;
+        compile::build_all(&mut next, release, false)?;
     } else {
         if shell {
             compile::build_shell(&next, release)?;

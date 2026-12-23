@@ -116,7 +116,7 @@ impl Default for StoreRoot {
 impl StoreRoot {
     pub fn new() -> Self {
         let values: Rc<RefCell<HashMap<String, JsValue>>> =
-            Rc::new(RefCell::new(HashMap::new()));
+            Rc::new(RefCell::new(initial_values()));
         let subscriptions: Rc<RefCell<HashMap<u32, (String, Function)>>> =
             Rc::new(RefCell::new(HashMap::new()));
         let next_id = Rc::new(Cell::new(1u32));
@@ -230,4 +230,31 @@ impl StoreRoot {
 fn install(object: &Object, name: &str, function: &Function) {
     Reflect::set(object, &JsValue::from_str(name), function.as_ref())
         .expect("failed to install rux store method");
+}
+
+/// Initial state serialized by the SSR server into `window.__RUX_STATE__`.
+fn initial_values() -> HashMap<String, JsValue> {
+    let Some(window) = web_sys::window() else {
+        return HashMap::new();
+    };
+    let value = Reflect::get(&window, &JsValue::from_str("__RUX_STATE__"))
+        .unwrap_or(JsValue::UNDEFINED);
+    if value.is_undefined() || value.is_null() {
+        return HashMap::new();
+    }
+
+    let Ok(values) = serde_wasm_bindgen::from_value::<
+        HashMap<String, serde_json::Value>,
+    >(value) else {
+        return HashMap::new();
+    };
+
+    values
+        .into_iter()
+        .filter_map(|(key, value)| {
+            serde_wasm_bindgen::to_value(&value)
+                .ok()
+                .map(|value| (key, value))
+        })
+        .collect()
 }

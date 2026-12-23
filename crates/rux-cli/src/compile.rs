@@ -1,18 +1,34 @@
 use std::{
     fs,
-    path::Path,
+    io::Write,
+    path::{Path, PathBuf},
     process::Command,
 };
 
 use anyhow::{bail, Context, Result};
+use flate2::{write::GzEncoder, Compression};
 
-use crate::codegen::{Page, Plan};
+use crate::codegen::{self, Page, Plan};
 
-pub fn build_all(plan: &Plan, release: bool) -> Result<()> {
-    build_shell(plan, release)?;
-    for page in &plan.pages {
-        build_page(plan, page, release)?;
+pub fn build_all(plan: &mut Plan, release: bool, hash: bool) -> Result<()> {
+    if hash && release {
+        // Production: build pages first, hash their chunk directories, then
+        // generate the shell route table with the hashed URLs.
+        let pages = plan.pages.clone();
+        for page in &pages {
+            build_page(plan, page, release)?;
+        }
+        hash_pages(plan)?;
+        codegen::write_routes(plan)?;
+        codegen::write_manifest(plan)?;
+        build_shell(plan, release)?;
+    } else {
+        build_shell(plan, release)?;
+        for page in &plan.pages {
+            build_page(plan, page, release)?;
+        }
     }
+
     build_static(plan)?;
 
     println!(
@@ -21,6 +37,54 @@ pub fn build_all(plan: &Plan, release: bool) -> Result<()> {
         plan.pages.len()
     );
     Ok(())
+}
+
+/// Rename each page chunk directory to `<id>-<content hash>` and update the
+/// route table.
+fn hash_pages(plan: &mut Plan) -> Result<()> {
+    let pages_dir = plan.dist.join("pkg/pages");
+
+    for page in &mut plan.pages {
+        let source = pages_dir.join(&page.id);
+        let hash = hash_dir(&source)?;
+        let target = pages_dir.join(format!("{}-{}", page.id, hash));
+        let prefix = format!("{}-", page.id);
+
+        for entry in fs::read_dir(&pages_dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&prefix) && entry.path() != target {
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
+        if target.exists() {
+            fs::remove_dir_all(&target)?;
+        }
+
+        fs::rename(&source, &target)?;
+        page.chunk = format!("/pkg/pages/{}-{}/{}.js", page.id, hash, page.id);
+    }
+
+    Ok(())
+}
+
+fn hash_dir(dir: &Path) -> Result<String> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .collect();
+    files.sort();
+
+    // FNV-1a: small, stable and dependency-free.
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for file in files {
+        for byte in fs::read(&file)? {
+            hash ^= byte as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+    }
+    Ok(format!("{hash:016x}"))
 }
 
 pub fn build_shell(plan: &Plan, release: bool) -> Result<()> {
@@ -115,6 +179,33 @@ pub fn build_page(plan: &Plan, page: &Page, release: bool) -> Result<()> {
     Ok(())
 }
 
+/// Builds the native SSR server binary and returns its path.
+pub fn build_ssr_server(plan: &Plan, release: bool) -> Result<PathBuf> {
+    build_hydrate(plan, release)?;
+
+    let target_dir = plan.root.join("target");
+    let crate_dir = plan.gen_dir.join("ssr-server");
+    let manifest = crate_dir.join("Cargo.toml");
+
+    let mut command = Command::new("cargo");
+    command
+        .arg("build")
+        .arg("--manifest-path")
+        .arg(&manifest)
+        .arg("--target-dir")
+        .arg(&target_dir)
+        .current_dir(&crate_dir);
+    if release {
+        command.arg("--release");
+    }
+    run(&mut command)?;
+
+    let profile = if release { "release" } else { "debug" };
+    let binary = target_dir.join(profile).join("rux-ssr-server");
+    ensure_file(&binary)?;
+    Ok(binary)
+}
+
 pub fn build_static(plan: &Plan) -> Result<()> {
     let has_tailwind = build_tailwind(plan)?;
     fs::copy(plan.app_dir.join("index.html"), plan.dist.join("index.html"))
@@ -132,6 +223,137 @@ pub fn build_static(plan: &Plan) -> Result<()> {
             plan.dist.join("rux-manifest.json"),
         )?;
     }
+    compress_dir(&plan.dist)?;
+    Ok(())
+}
+
+/// Precompresses static assets so the server can serve `<file>.gz` when the
+/// browser accepts gzip.
+fn compress_dir(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            compress_dir(&path)?;
+            continue;
+        }
+
+        let Some(extension) = path.extension().and_then(|ext| ext.to_str()) else {
+            continue;
+        };
+        if !matches!(
+            extension,
+            "html" | "js" | "mjs" | "wasm" | "css" | "json" | "svg" | "txt"
+        ) {
+            continue;
+        }
+
+        let gz = path.with_extension(format!("{extension}.gz"));
+        if let (Ok(source), Ok(compressed)) = (fs::metadata(&path), fs::metadata(&gz)) {
+            if let (Ok(source), Ok(compressed)) =
+                (source.modified(), compressed.modified())
+            {
+                if compressed >= source {
+                    continue;
+                }
+            }
+        }
+
+        let bytes = fs::read(&path)?;
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+        encoder.write_all(&bytes)?;
+        fs::write(&gz, encoder.finish()?)?;
+    }
+    Ok(())
+}
+
+/// Builds the hydration entry (`app/.rux/hydrate`) into `dist/pkg/hydrate`.
+fn build_hydrate(plan: &Plan, release: bool) -> Result<()> {
+    let target_dir = plan.root.join("target");
+    let target = "wasm32-unknown-unknown";
+    let profile = if release { "release" } else { "debug" };
+    let crate_dir = plan.gen_dir.join("hydrate");
+    let manifest = crate_dir.join("Cargo.toml");
+
+    let mut cargo = Command::new("cargo");
+    cargo
+        .arg("build")
+        .arg("--manifest-path")
+        .arg(&manifest)
+        .arg("--target")
+        .arg(target)
+        .arg("--target-dir")
+        .arg(&target_dir)
+        .current_dir(&crate_dir)
+        // Required by wasm-split, and keep the funcref table exported.
+        .env(
+            "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
+            "-Clink-arg=--emit-relocs -Clink-arg=--export-table",
+        );
+    if release {
+        cargo.arg("--release");
+    }
+    run(&mut cargo)?;
+
+    let wasm = target_dir
+        .join(target)
+        .join(profile)
+        .join("rux_hydrate.wasm");
+    ensure_file(&wasm)?;
+
+    // Split the raw WASM before wasm-bindgen, so the split loader can share the
+    // main module's memory and funcref table.
+    let split_dir = target_dir.join("rux-split").join("hydrate");
+    if split_dir.exists() {
+        fs::remove_dir_all(&split_dir)?;
+    }
+    fs::create_dir_all(&split_dir)?;
+    run(Command::new("wasm-split-cli")
+        .arg(&wasm)
+        .arg(&split_dir)
+        .arg("--target")
+        .arg("web")
+        .arg("--out-name")
+        .arg("hydrate")
+        .arg("--cost-model")
+        .arg("none"))?;
+
+    let split_main = split_dir.join("hydrate.wasm");
+    ensure_file(&split_main)?;
+
+    let out = plan.dist.join("pkg/hydrate");
+    if out.exists() {
+        fs::remove_dir_all(&out)?;
+    }
+    fs::create_dir_all(&out)?;
+    run(Command::new("wasm-bindgen")
+        .arg("--keep-lld-exports")
+        .arg("--target")
+        .arg("web")
+        .arg("--no-typescript")
+        .arg("--out-dir")
+        .arg(&out)
+        .arg("--out-name")
+        .arg("hydrate")
+        .arg(&split_main))?;
+
+    // The split modules and their loader sit next to the wasm-bindgen glue.
+    for entry in fs::read_dir(&split_dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "hydrate.wasm" {
+            continue;
+        }
+        if name == "__wasm_split.js" || name.ends_with(".wasm") {
+            fs::copy(entry.path(), out.join(name))?;
+        }
+    }
+
+    if release {
+        optimize_wasm(&out.join("hydrate_bg.wasm"))?;
+    }
+    compress_dir(&out)?;
+
     Ok(())
 }
 

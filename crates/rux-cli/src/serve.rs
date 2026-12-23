@@ -62,6 +62,10 @@ fn handle(
     }
 
     let request = String::from_utf8_lossy(&buffer[..read]);
+    let accepts_gzip = request.lines().any(|line| {
+        let line = line.to_ascii_lowercase();
+        line.starts_with("accept-encoding:") && line.contains("gzip")
+    });
     let Some(first_line) = request.lines().next() else {
         return Ok(());
     };
@@ -77,6 +81,8 @@ fn handle(
             "text/plain",
             b"method not allowed",
             head_only,
+            None,
+            "no-store",
         );
     }
 
@@ -95,6 +101,8 @@ fn handle(
             "text/plain; charset=utf-8",
             body.as_bytes(),
             head_only,
+            None,
+            "no-store",
         );
     }
 
@@ -105,16 +113,53 @@ fn handle(
     }
 
     let Some(file) = file else {
-        return respond(&mut stream, 404, "text/plain", b"not found", head_only);
+        return respond(
+            &mut stream,
+            404,
+            "text/plain",
+            b"not found",
+            head_only,
+            None,
+            "no-store",
+        );
     };
 
     let content_type = content_type(&file);
+    let hashed = path.starts_with("/pkg/pages/")
+        && path
+            .split('/')
+            .nth(3)
+            .is_some_and(|directory| directory.contains('-'));
+    let cache_control = if hashed {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-store"
+    };
+    let (file, content_encoding) = if accepts_gzip && !content_type.starts_with("text/html") {
+        let compressed = PathBuf::from(format!("{}.gz", file.display()));
+        if compressed.is_file() {
+            (compressed, Some("gzip"))
+        } else {
+            (file, None)
+        }
+    } else {
+        (file, None)
+    };
+
     let mut body = fs::read(&file)?;
     if dev.is_some() && content_type.starts_with("text/html") {
         body = inject_live_reload(body);
     }
 
-    respond(&mut stream, 200, content_type, &body, head_only)
+    respond(
+        &mut stream,
+        200,
+        content_type,
+        &body,
+        head_only,
+        content_encoding,
+        cache_control,
+    )
 }
 
 fn resolve(dist: &Path, path: &str) -> Option<PathBuf> {
@@ -164,6 +209,8 @@ fn respond(
     content_type: &str,
     body: &[u8],
     head_only: bool,
+    content_encoding: Option<&str>,
+    cache_control: &str,
 ) -> Result<()> {
     let reason = match status {
         200 => "OK",
@@ -172,11 +219,16 @@ fn respond(
         _ => "Error",
     };
 
+    let encoding = content_encoding
+        .map(|encoding| format!("Content-Encoding: {encoding}\r\n"))
+        .unwrap_or_default();
+
     let header = format!(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: {content_type}\r\n\
+         {encoding}\
          Content-Length: {}\r\n\
-         Cache-Control: no-store\r\n\
+         Cache-Control: {cache_control}\r\n\
          Connection: close\r\n\r\n",
         body.len()
     );

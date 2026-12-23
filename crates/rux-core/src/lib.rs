@@ -14,23 +14,33 @@
 
 mod context;
 mod link;
-mod mount;
-mod seo_meta;
 mod state;
 mod store;
 
-#[cfg(feature = "host")]
+#[cfg(feature = "csr")]
+mod mount;
+
+mod seo_meta;
+
+#[cfg(all(feature = "csr", feature = "host"))]
 mod page_view;
+
+#[cfg(all(feature = "csr", feature = "host"))]
+mod preload;
 
 pub use context::*;
 pub use link::*;
+#[cfg(feature = "csr")]
 pub use mount::*;
 pub use seo_meta::*;
 pub use state::*;
 pub use store::*;
 
-#[cfg(feature = "host")]
+#[cfg(all(feature = "csr", feature = "host"))]
 pub use page_view::PageView;
+
+#[cfg(all(feature = "csr", feature = "host"))]
+pub use preload::install_preload;
 
 /// The pieces a page normally needs.
 pub mod prelude {

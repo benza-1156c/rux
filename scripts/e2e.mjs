@@ -14,6 +14,24 @@
 
 const appUrl = process.env.RUX_URL ?? "http://127.0.0.1:4173";
 const cdpUrl = process.env.CDP_URL ?? "http://127.0.0.1:9222";
+const start = Number(process.env.RUX_START ?? "0");
+const checkPreload = process.env.RUX_PRELOAD !== "0";
+
+const preloadBlock = checkPreload
+  ? `
+  document.querySelector('a[href="/about"]').dispatchEvent(
+    new MouseEvent("mouseover", { bubbles: true })
+  );
+  await waitFor(
+    () =>
+      performance
+        .getEntriesByType("resource")
+        .some((entry) => entry.name.includes("/pages/about") && entry.name.endsWith("/about.js")),
+    "about chunk preload"
+  );
+  log.push("preload on hover: about chunk fetched");
+`
+  : "";
 
 const target = await (
   await fetch(`${cdpUrl}/json/new?${encodeURIComponent(appUrl)}`, { method: "PUT" })
@@ -64,20 +82,23 @@ const expression = String.raw`
   const counterValue = () => document.querySelector(".stat strong").innerText.trim();
 
   await waitFor(() => document.querySelector(".topbar"), "shell");
-  expect(badge(), "counter = 0", "initial badge");
+  await waitFor(() => document.body.dataset.ruxReady === "true", "client takeover");
+  expect(document.querySelectorAll(".topbar").length, 1, "single shell after hydration");
+  expect(badge(), "counter = ${start}", "initial badge");
   log.push("shell mounted: " + badge());
 
+${preloadBlock}
   document.querySelector('a[href="/counter"]').click();
   await waitFor(() => document.querySelector(".stat strong"), "counter page");
-  expect(counterValue(), "0", "initial counter");
+  expect(counterValue(), "${start}", "initial counter");
   log.push("counter chunk mounted: value=" + counterValue());
 
   const buttons = document.querySelectorAll(".panel button");
   buttons[0].click();
   buttons[0].click();
   await sleep(300);
-  expect(counterValue(), "2", "counter after +1 twice");
-  expect(badge(), "counter = 2", "badge after +1 twice");
+  expect(counterValue(), "${start + 2}", "counter after +1 twice");
+  expect(badge(), "counter = ${start + 2}", "badge after +1 twice");
   log.push("increment: value=" + counterValue() + ", badge=" + badge());
 
   const input = document.querySelector("#name");
@@ -90,12 +111,12 @@ const expression = String.raw`
 
   document.querySelector('a[href="/"]').click();
   await waitFor(() => document.querySelector(".hero"), "home page");
-  expect(badge(), "counter = 2", "badge after leaving counter page");
+  expect(badge(), "counter = ${start + 2}", "badge after leaving counter page");
   log.push("navigated home, state survives: " + badge());
 
   document.querySelector('a[href="/counter"]').click();
   await waitFor(() => document.querySelector(".stat strong"), "counter page again");
-  expect(counterValue(), "2", "counter after remount");
+  expect(counterValue(), "${start + 2}", "counter after remount");
   expect(document.querySelector("#name").value, "Benza", "name after remount");
   log.push("remounted chunk: value=" + counterValue() + ", input=" + document.querySelector("#name").value);
 
@@ -103,13 +124,44 @@ const expression = String.raw`
 })()
 `;
 
-const response = await send("Runtime.evaluate", {
-  expression,
-  awaitPromise: true,
-  returnByValue: true,
-});
+const response = await (async () => {
+  // Wait until the new tab has navigated to the app: navigation destroys the
+  // execution context of a long-running evaluation.
+  const base = appUrl.split("?")[0];
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const probe = await send("Runtime.evaluate", {
+      expression: "location.href",
+      returnByValue: true,
+    });
+    if (probe.result?.result?.value?.startsWith(base)) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  // The execution context may still be initializing.
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const response = await send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (!response.error) return response;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return undefined;
+})();
 
 socket.close();
+
+if (!response) {
+  console.error("E2E FAILED: no execution context");
+  process.exit(1);
+}
+
+if (response.error) {
+  console.error("E2E FAILED: CDP error");
+  console.error(JSON.stringify(response.error, null, 2));
+  process.exit(1);
+}
 
 if (response.result?.exceptionDetails) {
   console.error("E2E FAILED");

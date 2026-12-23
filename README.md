@@ -20,22 +20,36 @@ across all chunks.
 - **Nuxt-style SEO helpers** - `SeoMeta`, `use_seo_meta`, `use_seo_meta_reactive`.
 - **Automatic Tailwind CSS** - drop in `app/tailwind.css`, nothing else.
 - **Fast dev loop** - `rux dev` watches files, rebuilds only the changed page and live-reloads the browser.
+- **Content-hashed chunks + hover preload** - release builds cache-bust per page and preload on link hover.
 
 ## Quick start
 
-Prerequisites: Rust, the wasm target, and `wasm-bindgen-cli`.
+Prerequisites: Rust, the wasm target, `wasm-bindgen-cli` and `wasm-split-cli`.
 
 ```bash
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli   # must match the wasm-bindgen version in Cargo.lock
+cargo install --locked wasm_split_cli_support --features build-binary
 
+# install the CLI (or: cargo install --path crates/rux-cli)
+cargo install rux-cli
+
+# create and run an app
+rux init my-app
+cd my-app
+rux dev
+```
+
+Working on Rux itself instead:
+
+```bash
 # build the CLI
 cargo build -p rux-cli
 
 # generate app/.rux/ (route table + page entry crates) for rust-analyzer
 ./target/debug/rux prepare
 
-# build and serve the demo (port comes from rux.toml)
+# build and serve the demo (SSR by default)
 ./target/debug/rux dev
 ```
 
@@ -55,14 +69,19 @@ release = false
 
 [build]
 debug = false
+
+[ssr]
+enabled = true
+port = 4180
 ```
 
-CLI flags override the file when needed (`rux dev --port 3000`,
-`rux build --debug`).
+`rux dev` runs the SSR server by default (like Nuxt). Set `[ssr] enabled = false`
+to get the SPA-only dev server. CLI flags override the file when needed
+(`rux dev --port 3000`, `rux build --debug`).
 
-`rux dev` watches `app/` and `crates/rux-core`, rebuilds only the affected page
-(or the shell/static files), and injects a live-reload script into served HTML.
-A warm single-page rebuild is about 1.5-2 seconds in the demo.
+`rux dev` watches `app/` and `crates/rux-core`, rebuilds the affected page (or
+the shell/static files), rebuilds the SSR server, and restarts it. A warm
+single-page SSR rebuild is about 6 seconds; the SPA-only loop is ~1.7 seconds.
 
 Optional tooling:
 
@@ -189,6 +208,32 @@ up on unmount. `seo! { title: "...", description: "..." }` is the declarative,
 reactive form (it uses `use_seo_meta_reactive`). The Rux editor extension
 (`editors/vscode/`) completes the field names inside `seo!`.
 
+## SSR
+
+SSR is the default for `rux dev` (Nuxt-style). The server renders HTML with
+Leptos SSR on the `[dev] port` (4173), then the per-page WASM chunk takes over
+in the browser. `rux ssr` runs the same server standalone on `[ssr] port`
+(4180), which is useful for production-style checks.
+
+```bash
+./target/debug/rux dev          # SSR + watch + restart on :4173
+./target/debug/rux ssr          # SSR server only on :4180
+```
+
+- The server matches the route, renders the page with Leptos SSR and injects
+  the HTML into the SPA template.
+- `seo!` metadata is rendered into the `<head>` on the server.
+- The server store snapshot is serialized into `window.__RUX_STATE__`, so the
+  client store starts from the same values (e.g. `/?start=5`).
+- The browser loads the generated hydration entry (`.rux/hydrate`), renders the
+  same tree (`Chrome + Layout + page`) and hydrates `#app` with Leptos.
+  Navigation in hydrate mode still falls back to a normal page load.
+- Static assets and chunks are served by the same SSR server.
+
+The server-side page API lives in `crates/rux-ssr` and mirrors `rux-core`, so
+pages compile unchanged on both sides. The server binary is
+`crates/rux-ssr-server`.
+
 ## Tailwind CSS
 
 Tailwind is auto-detected. Add one file, `app/tailwind.css`:
@@ -276,10 +321,25 @@ islands + SSR or `wasm-split`-based runtime sharing.
 - [x] SEO meta helpers
 - [x] `rux.toml` project config
 - [x] watch mode / live reload
-- [ ] content-hashed chunks + preload on hover
-- [ ] nested layouts
-- [ ] SSR / islands
-- [ ] runtime sharing via `wasm-split`
+- [x] SSR (server-rendered HTML + client chunk takeover)
+- [x] content-hashed chunks + preload on hover
+- [x] nested layouts (default layout convention)
+- [x] full hydration (SSR mode)
+- [x] async SSR / Suspense
+- [x] islands (island-per-page hydration)
+- [x] incremental HTML streaming
+- [x] runtime sharing via `wasm-split`
+
+### What is left
+
+These two are enhancements, not missing pieces of the core loop:
+
+| Item | Status / why it is not done |
+| --- | --- |
+| Islands | Implemented as one island per page (`[ssr] islands = true`). Finer-grained islands and hydrating the shell badge are still open. |
+
+Everything above the unchecked list is implemented and exercised by the demo,
+unit tests and the browser E2E (`scripts/e2e.mjs`).
 
 ## Contributing
 

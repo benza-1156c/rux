@@ -11,6 +11,7 @@ pub struct RuxConfig {
     pub app: AppConfig,
     pub dev: DevConfig,
     pub build: BuildConfig,
+    pub ssr: SsrConfig,
 }
 
 #[derive(Debug, Deserialize)]
@@ -58,6 +59,26 @@ impl Default for BuildConfig {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(default)]
+pub struct SsrConfig {
+    /// Run `rux dev` in SSR mode (Nuxt's default).
+    pub enabled: bool,
+    /// Hydrate only `#[island]` boundaries instead of the whole tree.
+    pub islands: bool,
+    pub port: u16,
+}
+
+impl Default for SsrConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            islands: false,
+            port: 4180,
+        }
+    }
+}
+
 impl RuxConfig {
     /// Loads `rux.toml` from the project root, then optional overrides from
     /// `<app dir>/rux.toml`. `app.dir` is only read from the root file.
@@ -68,6 +89,7 @@ impl RuxConfig {
         if let Some(app_config) = read_optional(&app_dir.join("rux.toml"))? {
             config.dev = app_config.dev;
             config.build = app_config.build;
+            config.ssr = app_config.ssr;
         }
 
         Ok(config)

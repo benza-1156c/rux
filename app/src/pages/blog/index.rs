@@ -13,6 +13,11 @@ const POSTS: &[(&str, &str, &str)] = &[
 
 #[component]
 pub fn Page() -> impl IntoView {
+    seo! {
+        title: "Blog · Rux",
+        description: "Notes on building a Nuxt-shaped framework in Rust.",
+    }
+
     view! {
         <section class="prose">
             <p class="kicker">"Blog"</p>

@@ -1,5 +1,10 @@
 #[component]
 pub fn Page() -> impl IntoView {
+    seo! {
+        title: "Shared state · Rux",
+        description: "One reactive store shared by the shell and every WASM page chunk.",
+    }
+
     let counter = use_shared_state::<u32>("counter", || 0);
     let name = use_shared_state::<String>("name", || "Rux user".to_string());
 

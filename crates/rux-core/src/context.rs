@@ -16,6 +16,20 @@ pub struct PageMeta {
 }
 
 impl PageMeta {
+    /// Client-side constructor for the hydration entry.
+    pub fn new(
+        path: String,
+        params: HashMap<String, String>,
+        query: HashMap<String, String>,
+    ) -> Self {
+        Self {
+            path,
+            params,
+            query,
+            navigate: None,
+        }
+    }
+
     pub fn from_js(ctx: &JsValue) -> Self {
         let field = |name: &str| {
             js_sys::Reflect::get(ctx, &JsValue::from_str(name)).unwrap_or(JsValue::UNDEFINED)

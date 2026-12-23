@@ -97,6 +97,11 @@ pub fn unmount() { /* ... */ }
 
 The user file is never moved or rewritten. The wrapper lives in `app/.rux/`.
 
+Release builds then hash each page chunk directory (`<id>-<hash>`) and rewrite
+the shell route table before building the shell. The generated `ROUTES` table
+also feeds `rux_core::install_preload`, which dynamically imports a page chunk
+when the pointer hovers a matching link.
+
 ## Page ABI
 
 The shell dynamically imports a page's ES module, initializes its WASM and
@@ -260,6 +265,84 @@ Practical rules:
 - Measure chunk sizes after adding a dependency: `dist/pkg/pages/<route>/`.
 - If a crate is huge and needed by every page, that is the case for
   `wasm-split` or islands.
+
+## SSR mode
+
+`rux ssr` adds a server-rendered mode without giving up the per-page chunks:
+
+```
+crates/rux-ssr-server/ (native) ── uses ──> crates/rux-ssr   (server runtime, aliased as rux_core)
+     │                                      app (ssr feature: Chrome layout + generated pages)
+     │
+     ▼
+HTTP server ── renders matched route with Leptos SSR
+            ── injects HTML + SEO head into dist/index.html
+            ── serves dist/pkg/** and dist/styles.css
+            ── browser loads the same page chunk and takes over #app
+```
+
+- `app/src/lib.rs` contains `Chrome`/`NavLink`, shared by both modes. In CSR,
+  `NavLink` uses the Leptos router; in SSR it renders a plain anchor.
+- `.rux/ssr_pages.rs` (generated) contains one module per page, a route matcher
+  with params and a `render_page(id)` dispatch table.
+- The server provides a JSON-backed `Store` and `PageMeta` inside a Leptos
+  `Owner`, renders, then reads the thread-local SEO collector and injects the
+  tags into `<head>`.
+- The client loads the generated hydration entry (`.rux/hydrate`), renders the
+  same tree and calls `hydrate_from` on `#app` instead of clearing it. This is
+  full hydration of the SSR tree.
+- The server store snapshot is serialized as `window.__RUX_STATE__` before the
+  client script, and `StoreRoot::new()` restores it. The demo's
+  `/?start=5` seeds the counter on the server; the browser starts at 5, not 0.
+- Navigation in hydrate mode falls back to full page loads (no client router is
+  mounted there yet). Islands remain future work.
+
+## wasm-split runtime sharing
+
+The hydrate entry marks a `#[lazy] split_probe` function. `rux` builds the
+hydrate WASM with `--emit-relocs --export-table`, runs `wasm-split-cli` on the
+raw WASM **before** wasm-bindgen, then runs `wasm-bindgen --keep-lld-exports`.
+The main module exports `memory`, `__indirect_function_table` and
+`__wasm_split_shared0`; the split module imports them from `__wasm_split`.
+The browser sets `data-rux-split="91"` after executing the split module,
+proving the split code ran against the shell's shared memory/table.
+
+Requires the `wasm-split-cli` binary:
+
+```bash
+cargo install --locked wasm_split_cli_support --features build-binary
+```
+
+## Memory and performance
+
+Two modes have very different memory profiles:
+
+- **SSR + hydration (default in `rux dev`)**: one hydrate WASM instance for the
+  whole app, and wasm-split modules share its memory and table. Swapping pages
+  is a view swap inside that instance, so visiting many routes does not create
+  a new runtime per page.
+- **SPA / per-page chunks (`[ssr] enabled = false`)**: the shell plus one WASM
+  instance per distinct page visited. wasm-bindgen caches each page's instance,
+  so revisiting does not re-instantiate, but instances are never unloaded and
+  each keeps its linear memory. This is the mode where visiting many heavy
+  pages accumulates memory.
+
+Measured numbers for the demo:
+
+- first load (SSR or SPA): shell ~113 KB gzip + current page ~49 KB gzip
+- page chunks: ~47-60 KB gzip each
+- warm dev rebuild: ~1.7 s for a single SPA page, ~6 s for the SSR restart
+- release builds use `opt-level = "z"`, LTO, `codegen-units = 1`,
+  `panic = "abort"` and `wasm-opt -Oz`
+
+Practical guidance:
+
+- Prefer SSR/hydration mode if long sessions visit many routes.
+- Keep heavy crates out of the shell.
+- Preload helps latency, not memory.
+- Runtime sharing in SPA mode would need the same wasm-split approach on a
+  single shell WASM with lazy routes; islands reduce the interactive surface
+  further.
 
 ## Why chunks are independent
 

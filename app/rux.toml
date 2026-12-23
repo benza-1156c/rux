@@ -6,3 +6,8 @@ release = false
 
 [build]
 debug = false
+
+[ssr]
+enabled = true
+islands = false
+port = 4180

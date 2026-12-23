@@ -12,36 +12,26 @@ mod ide_pages {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/.rux/ide_pages.rs"));
 }
 
+use app::Chrome;
 use leptos::prelude::*;
-use leptos_router::components::{A, Router};
+use leptos_router::components::Router;
 use rux_core::{use_shared_state, Store, StoreRoot};
+use wasm_bindgen::JsCast;
+use web_sys::HtmlElement;
 
 #[component]
 fn Shell() -> impl IntoView {
     // Lives in the shell, shared by every page chunk.
     let counter = use_shared_state::<u32>("counter", || 0);
+    let badge = view! {
+        <span class="badge">"counter = " {move || counter.get()}</span>
+    }
+    .into_any();
 
     view! {
-        <Router>
-            <header class="topbar">
-                <span class="brand"><A href="/">"rux"</A></span>
-                <nav>
-                    <A href="/">"Home"</A>
-                    <A href="/about">"About"</A>
-                    <A href="/counter">"Shared state"</A>
-                    <A href="/blog">"Blog"</A>
-                </nav>
-                <span class="badge">
-                    "counter = " {move || counter.get()}
-                </span>
-            </header>
-
-            <main>{generated::app_routes()}</main>
-
-            <footer>
-                "Rux · file router + one WASM chunk per page + shared reactive store"
-            </footer>
-        </Router>
+        <Chrome badge=badge>
+            {generated::app_routes()}
+        </Chrome>
     }
 }
 
@@ -52,8 +42,29 @@ fn main() {
     let store_root: &'static StoreRoot = Box::leak(Box::new(StoreRoot::new()));
     let store: Store = store_root.handle();
 
-    mount_to_body(move || {
+    let document = web_sys::window()
+        .expect("browser window")
+        .document()
+        .expect("document");
+    let root = document
+        .get_element_by_id("app")
+        .expect("index.html must contain <div id=\"app\">");
+    root.set_inner_html("");
+    let root: HtmlElement = root.unchecked_into();
+
+    let handle = leptos::mount::mount_to(root, move || {
         provide_context(store.clone());
-        view! { <Shell /> }
+        view! {
+            <Router>
+                <Shell />
+            </Router>
+        }
     });
+    handle.forget();
+
+    rux_core::install_preload(generated::ROUTES);
+
+    if let Some(body) = document.body() {
+        let _ = body.set_attribute("data-rux-ready", "true");
+    }
 }

@@ -1,0 +1,13 @@
+# App-level Rux configuration. A root-level rux.toml can also set [app] dir.
+
+[dev]
+port = 4173
+release = false
+
+[build]
+debug = false
+
+[ssr]
+enabled = true
+islands = false
+port = 4180

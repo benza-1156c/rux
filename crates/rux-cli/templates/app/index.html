@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rux · Nuxt-style Leptos framework</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0d10;
+        --panel: #13171d;
+        --panel-2: #181d25;
+        --text: #e8eaed;
+        --muted: #8b93a1;
+        --line: #242b35;
+        --accent: #b6f36b;
+        --accent-2: #7dd3fc;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background:
+          radial-gradient(1200px 600px at 80% -10%, rgba(125, 211, 252, 0.08), transparent 60%),
+          radial-gradient(900px 500px at 0% 0%, rgba(182, 243, 107, 0.07), transparent 55%),
+          var(--bg);
+        color: var(--text);
+        font: 16px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        min-height: 100vh;
+      }
+      #app, body > main { display: block; }
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        padding: 14px 28px;
+        border-bottom: 1px solid var(--line);
+        background: rgba(11, 13, 16, 0.82);
+        backdrop-filter: blur(12px);
+      }
+      .brand a {
+        font-weight: 800;
+        font-size: 20px;
+        letter-spacing: -0.04em;
+        color: var(--accent);
+        text-decoration: none;
+      }
+      .topbar nav { display: flex; gap: 4px; flex-wrap: wrap; }
+      .topbar nav a {
+        color: var(--muted);
+        text-decoration: none;
+        padding: 6px 10px;
+        border-radius: 8px;
+        font-size: 14px;
+      }
+      .topbar nav a:hover { color: var(--text); background: var(--panel); }
+      .badge {
+        margin-left: auto;
+        font: 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--accent);
+        border: 1px solid var(--line);
+        background: var(--panel);
+        padding: 7px 10px;
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+      main { max-width: 1040px; margin: 0 auto; padding: 48px 28px 72px; }
+      footer {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 24px 28px 48px;
+        color: var(--muted);
+        font-size: 13px;
+        border-top: 1px solid var(--line);
+      }
+      h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.05; letter-spacing: -0.04em; margin: 8px 0 20px; }
+      h2 { font-size: 26px; letter-spacing: -0.02em; margin-top: 40px; }
+      h3 { margin: 0 0 8px; font-size: 18px; }
+      p { margin: 10px 0; }
+      a { color: var(--accent-2); }
+      code {
+        font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        padding: 2px 6px;
+        border-radius: 6px;
+      }
+      .kicker {
+        text-transform: uppercase;
+        letter-spacing: 0.16em;
+        font-size: 12px;
+        color: var(--accent);
+        font-weight: 700;
+        margin: 0;
+      }
+      .accent { color: var(--accent); }
+      .lede { font-size: 20px; color: #c4cad4; max-width: 720px; }
+      .muted { color: var(--muted); font-size: 14px; }
+      .hero { padding-top: 12px; }
+      .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 22px 0; }
+      .button {
+        display: inline-block;
+        padding: 10px 16px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--text);
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .button:hover { border-color: #3a4452; }
+      .button.primary { background: var(--accent); color: #101408; border-color: transparent; }
+      .button.primary:hover { background: #c8ff85; }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+        margin-top: 36px;
+      }
+      .card {
+        background: linear-gradient(180deg, var(--panel-2), var(--panel));
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 20px;
+      }
+      .card p { color: var(--muted); font-size: 14px; }
+      .card a { font-size: 14px; text-decoration: none; font-weight: 600; }
+      .prose { max-width: 760px; }
+      .prose ul { padding-left: 20px; }
+      .prose li { margin: 8px 0; }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 20px;
+        margin: 18px 0;
+      }
+      .stat { display: flex; align-items: baseline; justify-content: space-between; }
+      .stat span { color: var(--muted); font: 13px ui-monospace, monospace; }
+      .stat strong { font-size: 40px; letter-spacing: -0.04em; color: var(--accent); }
+      button {
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 8px 14px;
+        cursor: pointer;
+      }
+      button:hover { border-color: #3a4452; }
+      label { display: block; font: 13px ui-monospace, monospace; color: var(--muted); margin-bottom: 8px; }
+      input {
+        width: 100%;
+        font: inherit;
+        color: var(--text);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 12px;
+        outline: none;
+      }
+      input:focus { border-color: var(--accent-2); }
+      .post-list { list-style: none; padding: 0; display: grid; gap: 14px; }
+      .post-list a {
+        display: block;
+        text-decoration: none;
+        color: var(--text);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 18px;
+        background: var(--panel);
+      }
+      .post-list a:hover { border-color: #3a4452; }
+      .post-list h2 { margin: 0 0 4px; font-size: 20px; }
+      .post-list p { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+      .not-found, .error { text-align: center; padding: 80px 20px; }
+      .error { color: #fca5a5; }
+    </style>
+  </head>
+  <body>
+    <noscript>This app needs JavaScript and WebAssembly.</noscript>
+    <div id="app"></div>
+    <script type="module">
+      import init from "/pkg/app/app.js";
+      init().catch((error) => console.error(error));
+    </script>
+  </body>
+</html>
