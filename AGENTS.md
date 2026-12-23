@@ -35,6 +35,7 @@ my-app/
 | `crates/rux-cli/templates/ssr-server/` | Template for the generated native SSR server |
 | `app/` | Demo shell + pages. `app/src/main.rs` is the browser entry, `app/src/lib.rs` has `Chrome`/`NavLink` |
 | `app/src/pages/` | Routes (the normal place for user code) |
+| `app/src/components/`, `app/src/composables/`, `app/src/utils/` | Auto-imported user code |
 | `app/.rux/` | Generated: page entry crates, route tables, IDE view, SSR pages/server, manifest. Never edit |
 | `dist/` | Build output. Never edit |
 | `editors/vscode/` | Rux editor extension (`seo!` field completion, snippets) |
@@ -83,6 +84,8 @@ currently need a hydrate feature for the takeover mode.
   `include!`s the real page file and exports `mount`/`unmount`.
 - `generated.rs` - Leptos Router route table for the browser shell.
 - `ide_pages.rs` - host-only module tree used by rust-analyzer.
+- `auto_imports.rs` - module tree + glob re-exports for `components/`,
+  `composables/` and `utils/`.
 - `ssr_pages.rs` - server route matcher + `render_page(id)` dispatch.
 - `ssr-server/` - native SSR server crate.
 - `manifest.json` - route -> chunk manifest.

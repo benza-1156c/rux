@@ -42,6 +42,11 @@ pub fn Page() -> impl IntoView {
             <p class="muted mt-10">
                 "This page is already a separate chunk: " <code>"pkg/pages/index/index.js"</code>
             </p>
+
+            <div class="row">
+                <Button label="auto-imported component" />
+                <span class="muted">{greeting()}</span>
+            </div>
         </section>
     }
 }

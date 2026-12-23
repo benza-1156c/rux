@@ -16,7 +16,7 @@ across all chunks.
   from the shell.
 - **No per-page `Cargo.toml` or `src` split** - entry crates are generated in
   `app/.rux/` for you.
-- **Prelude auto-imports** - pages need no framework imports.
+- **Prelude auto-imports** - framework helpers plus `components/`, `composables/` and `utils/` from `app/src`.
 - **Nuxt-style SEO helpers** - `SeoMeta`, `use_seo_meta`, `use_seo_meta_reactive`.
 - **Automatic Tailwind CSS** - drop in `app/tailwind.css`, nothing else.
 - **Fast dev loop** - `rux dev` watches files, rebuilds only the changed page and live-reloads the browser.
