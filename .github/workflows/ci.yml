@@ -16,6 +16,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Generate app/.rux
+        run: cargo run -p rux-cli -- prepare
+
       - name: CLI unit tests
         run: cargo test -p rux-cli
 
@@ -24,6 +27,12 @@ jobs:
 
       - name: Server runtime
         run: cargo check -p rux-ssr
+
+      - name: Generated SSR server
+        run: cargo check --manifest-path app/.rux/ssr-server/Cargo.toml
+
+      - name: Generated hydrate entry
+        run: cargo check --manifest-path app/.rux/hydrate/Cargo.toml --target wasm32-unknown-unknown
 
       - uses: oven-sh/setup-bun@v2
 
